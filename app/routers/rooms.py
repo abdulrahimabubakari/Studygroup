@@ -11,8 +11,8 @@ from app.schemas import CreateRoomIn, JoinIn, MemberOut, MeOut, RoomOut, Session
 router = APIRouter(prefix="/rooms", tags=["rooms"])
 
 NAME_TAKEN = (
-    "That nickname is already taken in this room. If it's you on another phone, "
-    "ask the room creator to remove the old seat, or pick a different nickname."
+    "That name is already taken in this room. If it's you on another phone, "
+    "ask the room creator to remove the old seat, or pick a different name."
 )
 
 

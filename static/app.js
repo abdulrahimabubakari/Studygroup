@@ -46,7 +46,7 @@
   function friendly(status, data) {
     const d = data && data.detail;
     if (typeof d === "string") return d;
-    if (Array.isArray(d)) return "Check what you typed. Nicknames and room names can't be blank.";
+    if (Array.isArray(d)) return "Check what you typed. Names and room names can't be blank.";
     return "Something went wrong (" + status + ").";
   }
 
@@ -145,14 +145,13 @@
   }
 
   const nameAttrs = { type: "text", required: true, maxlength: 40, autocomplete: "off", autocapitalize: "words", spellcheck: "false" };
-  const nickHint = "Anything your friends will recognise.";
 
   function joinForm(code) {
     const err = h("p", { class: "error", role: "alert" });
     const btn = h("button", { class: "btn primary", type: "submit" }, "Join room");
     const form = h("form", {},
       field("code", "Room code", { type: "text", required: true, maxlength: 32, class: "code", autocomplete: "off", autocapitalize: "characters", spellcheck: "false", placeholder: "BISON-XXXXXXXX", value: code || "" }),
-      field("display_name", "Your nickname", nameAttrs, nickHint),
+      field("display_name", "Name or nickname", nameAttrs),
       err, btn);
     wireForm(form, err, btn, async (v) => {
       finishSession(await api("/rooms/join", { method: "POST", body: { code: v.code, display_name: v.display_name } }));
@@ -186,7 +185,7 @@
     setScreen(
       h("a", { class: "back", href: "#/" }, "‹ Rooms"),
       h("h1", {}, "Join a room"),
-      h("p", { class: "sub" }, code ? "Almost there. Pick a nickname." : "Ask a friend in the room for the code."),
+      h("p", { class: "sub" }, code ? "Almost there. Add your name." : "Ask a friend in the room for the code."),
       h("div", { class: "card" }, joinForm(code)));
   }
 
@@ -195,7 +194,7 @@
     const btn = h("button", { class: "btn primary", type: "submit" }, "Start room");
     const form = h("form", {},
       field("room_name", "Room name", { type: "text", required: true, maxlength: 80, placeholder: "MATH 156 crew", autocomplete: "off" }),
-      field("display_name", "Your nickname", nameAttrs, nickHint),
+      field("display_name", "Name or nickname", nameAttrs),
       err, btn);
     wireForm(form, err, btn, async (v) => {
       finishSession(await api("/rooms", { method: "POST", body: { room_name: v.room_name, display_name: v.display_name } }));
