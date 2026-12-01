@@ -42,7 +42,6 @@ class Member(Base):
     room_id: Mapped[int] = mapped_column(ForeignKey("rooms.id", ondelete="CASCADE"), index=True)
     display_name: Mapped[str] = mapped_column(String(40))
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)  # sha256 hex
-    pin_hash: Mapped[str] = mapped_column(String(128))  # for reclaiming a seat
     is_creator: Mapped[bool] = mapped_column(Boolean, default=False)
     timezone: Mapped[str] = mapped_column(String(64), default="America/New_York")
     dnd_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

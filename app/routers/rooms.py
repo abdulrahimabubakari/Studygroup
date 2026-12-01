@@ -6,11 +6,14 @@ from app.config import settings
 from app.database import get_db
 from app.deps import get_current_member, require_creator
 from app.models import Member
-from app.schemas import (
-    CreateRoomIn, JoinIn, MemberOut, MeOut, ReclaimIn, RoomOut, SessionOut,
-)
+from app.schemas import CreateRoomIn, JoinIn, MemberOut, MeOut, RoomOut, SessionOut
 
 router = APIRouter(prefix="/rooms", tags=["rooms"])
+
+NAME_TAKEN = (
+    "That nickname is already taken in this room. If it's you on another phone, "
+    "ask the room creator to remove the old seat, or pick a different nickname."
+)
 
 
 def _ip(request: Request) -> str:
@@ -36,7 +39,7 @@ def _session(room, member, token) -> SessionOut:
 @router.post("", response_model=SessionOut, status_code=201)
 def create_room(body: CreateRoomIn, request: Request, db: Session = Depends(get_db)):
     _throttle(ratelimit.create_limiter, _ip(request))
-    room, member, token = services.create_room(db, body.room_name, body.display_name, body.pin)
+    room, member, token = services.create_room(db, body.room_name, body.display_name)
     return _session(room, member, token)
 
 
@@ -45,28 +48,14 @@ def join_room(body: JoinIn, request: Request, db: Session = Depends(get_db)):
     _throttle(ratelimit.join_limiter, _ip(request))
     try:
         room, member, token = services.join_room(
-            db, body.code, body.display_name, body.pin, settings.max_room_members
+            db, body.code, body.display_name, settings.max_room_members
         )
     except services.RoomNotFound:
-        raise HTTPException(status_code=404, detail="Room not found")
+        raise HTTPException(status_code=404, detail="We couldn't find a room with that code.")
     except services.RoomFull:
-        raise HTTPException(status_code=409, detail="This room is full")
+        raise HTTPException(status_code=409, detail="This room is full.")
     except services.NameTaken:
-        raise HTTPException(status_code=409, detail="That name is already taken in this room")
-    return _session(room, member, token)
-
-
-@router.post("/reclaim", response_model=SessionOut)
-def reclaim(body: ReclaimIn, db: Session = Depends(get_db)):
-    key = f"{body.code.strip().upper()}:{body.display_name.lower()}"
-    if ratelimit.reclaim_fail_limiter.blocked(key):
-        raise HTTPException(status_code=429, detail="Too many failed attempts. Try again later.")
-    try:
-        room, member, token = services.reclaim_seat(db, body.code, body.display_name, body.pin)
-    except services.BadCredentials:
-        ratelimit.reclaim_fail_limiter.record(key)
-        raise HTTPException(status_code=401, detail="Wrong code, name, or PIN")
-    ratelimit.reclaim_fail_limiter.reset(key)
+        raise HTTPException(status_code=409, detail=NAME_TAKEN)
     return _session(room, member, token)
 
 

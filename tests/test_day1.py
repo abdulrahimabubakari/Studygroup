@@ -18,7 +18,7 @@ def make_room(db, code="BISON-TEST0001"):
 
 
 def make_member(db, room, name, token):
-    m = Member(room_id=room.id, display_name=name, token_hash=token, pin_hash="x")
+    m = Member(room_id=room.id, display_name=name, token_hash=token)
     db.add(m)
     db.commit()
     return m

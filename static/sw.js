@@ -1,6 +1,6 @@
 // Caches the app shell so the app opens offline. API calls are never cached.
 // Network-first: you always get fresh files when online, so edits show up.
-const CACHE = "sg-shell-v1";
+const CACHE = "sg-shell-v2";
 const SHELL = ["/", "/style.css", "/app.js", "/manifest.json", "/icon-192.png", "/icon-512.png"];
 
 self.addEventListener("install", (event) => {

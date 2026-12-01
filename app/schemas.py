@@ -5,23 +5,16 @@ from pydantic import BaseModel, ConfigDict, StringConstraints
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
 RoomName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
 Code = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=32)]
-Pin = Annotated[str, StringConstraints(pattern=r"^\d{4,8}$")]
 
 
 class CreateRoomIn(BaseModel):
     room_name: RoomName
     display_name: Name
-    pin: Pin
 
 
 class JoinIn(BaseModel):
     code: Code
     display_name: Name
-    pin: Pin
-
-
-class ReclaimIn(JoinIn):
-    pass
 
 
 class MemberOut(BaseModel):

@@ -5,7 +5,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.database import Base
 from app.models import Member
-from app.security import hash_token, verify_pin
+from app.security import hash_token
 from app.services import RoomFull, create_room as svc_create, join_room as svc_join
 
 
@@ -13,14 +13,14 @@ def auth(token):
     return {"Authorization": f"Bearer {token}"}
 
 
-def create(client, name="Creator", pin="1234", room_name="Calc"):
-    r = client.post("/rooms", json={"room_name": room_name, "display_name": name, "pin": pin})
+def create(client, name="Creator", room_name="Calc"):
+    r = client.post("/rooms", json={"room_name": room_name, "display_name": name})
     assert r.status_code == 201, r.text
     return r.json()
 
 
-def join(client, code, name, pin="1234"):
-    return client.post("/rooms/join", json={"code": code, "display_name": name, "pin": pin})
+def join(client, code, name):
+    return client.post("/rooms/join", json={"code": code, "display_name": name})
 
 
 def test_create_room_returns_code_and_token(client):
@@ -47,7 +47,9 @@ def test_join_works_and_code_is_case_insensitive(client):
 
 def test_name_taken_is_case_insensitive(client):
     code = create(client, name="Ayo")["room"]["code"]
-    assert join(client, code, "ayo").status_code == 409
+    r = join(client, code, "ayo")
+    assert r.status_code == 409
+    assert "already taken" in r.json()["detail"]
 
 
 def test_sixth_member_is_rejected(client):
@@ -59,32 +61,10 @@ def test_sixth_member_is_rejected(client):
     assert "full" in r.json()["detail"]
 
 
-def test_pin_must_be_4_to_8_digits(client):
-    body = {"room_name": "X", "display_name": "A"}
-    assert client.post("/rooms", json={**body, "pin": "12"}).status_code == 422
-    assert client.post("/rooms", json={**body, "pin": "abcd"}).status_code == 422
-
-
-def test_reclaim_seat_replaces_token(client):
+def test_blank_nickname_is_rejected(client):
+    assert client.post("/rooms", json={"room_name": "X", "display_name": "   "}).status_code == 422
     code = create(client)["room"]["code"]
-    old = join(client, code, "Bea", pin="4321").json()["token"]
-    bad = client.post("/rooms/reclaim", json={"code": code, "display_name": "Bea", "pin": "0000"})
-    assert bad.status_code == 401
-    ok = client.post("/rooms/reclaim", json={"code": code, "display_name": "bea", "pin": "4321"})
-    assert ok.status_code == 200
-    new = ok.json()["token"]
-    assert client.get("/rooms/me", headers=auth(old)).status_code == 401
-    assert client.get("/rooms/me", headers=auth(new)).status_code == 200
-
-
-def test_reclaim_locks_out_after_five_failures(client):
-    code = create(client)["room"]["code"]
-    join(client, code, "Bea", pin="4321")
-    wrong = {"code": code, "display_name": "Bea", "pin": "0000"}
-    for _ in range(5):
-        assert client.post("/rooms/reclaim", json=wrong).status_code == 401
-    right = {"code": code, "display_name": "Bea", "pin": "4321"}
-    assert client.post("/rooms/reclaim", json=right).status_code == 429
+    assert join(client, code, "   ").status_code == 422
 
 
 def test_join_attempts_are_rate_limited(client):
@@ -133,12 +113,9 @@ def test_cannot_remove_members_of_another_room(client):
     assert r.status_code == 404
 
 
-def test_tokens_and_pins_are_not_stored_raw(db):
-    _, member, token = svc_create(db, "R", "Ayo", "1234")
+def test_tokens_are_not_stored_raw(db):
+    _, member, token = svc_create(db, "R", "Ayo")
     assert member.token_hash == hash_token(token) != token
-    assert "1234" not in member.pin_hash
-    assert verify_pin("1234", member.pin_hash)
-    assert not verify_pin("9999", member.pin_hash)
 
 
 def test_cap_holds_under_concurrent_joins(tmp_path):
@@ -149,7 +126,7 @@ def test_cap_holds_under_concurrent_joins(tmp_path):
     Base.metadata.create_all(engine)
     Session = sessionmaker(bind=engine, expire_on_commit=False)
     with Session() as s:
-        room, _, _ = svc_create(s, "Race", "Creator", "1234")
+        room, _, _ = svc_create(s, "Race", "Creator")
         code = room.code
 
     results = []
@@ -159,7 +136,7 @@ def test_cap_holds_under_concurrent_joins(tmp_path):
         barrier.wait()
         with Session() as s:
             try:
-                svc_join(s, code, f"User{i}", "1234", max_members=5)
+                svc_join(s, code, f"User{i}", max_members=5)
                 results.append("ok")
             except RoomFull:
                 results.append("full")

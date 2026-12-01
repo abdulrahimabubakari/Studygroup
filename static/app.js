@@ -5,7 +5,6 @@
   const SEATS = 5;
   const app = document.getElementById("app");
   let navId = 0;
-  let prefill = {};
 
   // ---------- saved rooms (live on this device only) ----------
   function loadRooms() {
@@ -47,7 +46,7 @@
   function friendly(status, data) {
     const d = data && data.detail;
     if (typeof d === "string") return d;
-    if (Array.isArray(d)) return "Check what you entered. A PIN needs 4 to 8 digits, and names can't be blank.";
+    if (Array.isArray(d)) return "Check what you typed. Nicknames and room names can't be blank.";
     return "Something went wrong (" + status + ").";
   }
 
@@ -145,69 +144,67 @@
     go("#/room/" + s.room.id);
   }
 
-  const nameAttrs = { type: "text", required: true, maxlength: 40, autocomplete: "nickname", autocapitalize: "words" };
-  const pinAttrs = { type: "password", inputmode: "numeric", pattern: "[0-9]{4,8}", minlength: 4, maxlength: 8, required: true, autocomplete: "off" };
+  const nameAttrs = { type: "text", required: true, maxlength: 40, autocomplete: "off", autocapitalize: "words", spellcheck: "false" };
+  const nickHint = "Anything your friends will recognise.";
+
+  function joinForm(code) {
+    const err = h("p", { class: "error", role: "alert" });
+    const btn = h("button", { class: "btn primary", type: "submit" }, "Join room");
+    const form = h("form", {},
+      field("code", "Room code", { type: "text", required: true, maxlength: 32, class: "code", autocomplete: "off", autocapitalize: "characters", spellcheck: "false", placeholder: "BISON-XXXXXXXX", value: code || "" }),
+      field("display_name", "Your nickname", nameAttrs, nickHint),
+      err, btn);
+    wireForm(form, err, btn, async (v) => {
+      finishSession(await api("/rooms/join", { method: "POST", body: { code: v.code, display_name: v.display_name } }));
+    });
+    return form;
+  }
 
   // ---------- views ----------
   function viewHome() {
     const rooms = loadRooms();
+    if (!rooms.length) {
+      return setScreen(
+        h("h1", {}, "Study Group"),
+        h("p", { class: "sub" }, "Study rooms for up to five friends. Got a code? Hop in."),
+        h("div", { class: "card" }, joinForm("")),
+        h("p", { class: "foot" }, "Starting your own? ", h("a", { href: "#/create" }, "Start a room")));
+    }
     setScreen(
-      h("h1", {}, "Study Group"),
-      h("p", { class: "sub" }, "A study room for up to five friends."),
-      rooms.length
-        ? h("ul", { class: "rooms" }, rooms.map((r) =>
-            h("li", {}, h("a", { class: "room-link", href: "#/room/" + r.id },
-              h("span", { class: "room-name" }, r.name),
-              h("span", { class: "room-meta" }, "You're " + r.displayName)))))
-        : h("div", { class: "empty" },
-            h("p", {}, "No rooms on this phone yet."),
-            h("p", {}, "Start one and send the code to your friends, or join with a code someone sent you.")),
+      h("h1", {}, "Your rooms"),
+      h("p", { class: "sub" }, "Pick up where you left off."),
+      h("ul", { class: "rooms" }, rooms.map((r) =>
+        h("li", {}, h("a", { class: "room-link", href: "#/room/" + r.id },
+          h("span", { class: "room-name" }, r.name),
+          h("span", { class: "room-meta" }, "You're " + r.displayName))))),
       h("div", { class: "actions" },
-        h("a", { class: "btn primary", href: "#/create" }, "Start a room"),
-        h("a", { class: "btn", href: "#/join" }, "Join with a code")),
-      h("p", { class: "foot" }, h("a", { href: "#/reclaim" }, "On a new phone? Get your seat back")));
+        h("a", { class: "btn primary", href: "#/join" }, "Join with a code"),
+        h("a", { class: "btn", href: "#/create" }, "Start a room")));
+  }
+
+  function viewJoin(code) {
+    setScreen(
+      h("a", { class: "back", href: "#/" }, "‹ Rooms"),
+      h("h1", {}, "Join a room"),
+      h("p", { class: "sub" }, code ? "Almost there. Pick a nickname." : "Ask a friend in the room for the code."),
+      h("div", { class: "card" }, joinForm(code)));
   }
 
   function viewCreate() {
     const err = h("p", { class: "error", role: "alert" });
     const btn = h("button", { class: "btn primary", type: "submit" }, "Start room");
-    const form = h("form", { novalidate: false },
-      field("room_name", "Room name", { type: "text", required: true, maxlength: 80, placeholder: "MATH 156 crew", autocomplete: "off" }),
-      field("display_name", "Your name", nameAttrs, "This is how your friends will see you."),
-      field("pin", "Your PIN", pinAttrs, "4 to 8 digits. You'll need it to get your seat back on a new phone."),
-      err, btn);
-    wireForm(form, err, btn, async (v) => {
-      finishSession(await api("/rooms", { method: "POST", body: { room_name: v.room_name, display_name: v.display_name, pin: v.pin } }));
-    });
-    setScreen(h("a", { class: "back", href: "#/" }, "‹ Rooms"), h("h1", {}, "Start a room"),
-      h("p", { class: "sub" }, "You'll get a code to share. The room holds up to five people."), form);
-  }
-
-  function viewCode(mode) {
-    const reclaim = mode === "reclaim";
-    const pf = prefill; prefill = {};
-    const err = h("p", { class: "error", role: "alert" });
-    const btn = h("button", { class: "btn primary", type: "submit" }, reclaim ? "Get my seat back" : "Join room");
     const form = h("form", {},
-      field("code", "Room code", { type: "text", required: true, maxlength: 32, class: "code", autocomplete: "off", autocapitalize: "characters", spellcheck: "false", placeholder: "BISON-XXXXXXXX", value: pf.code || "" }),
-      field("display_name", reclaim ? "Your name in the room" : "Your name", Object.assign({ value: pf.name || "" }, nameAttrs)),
-      field("pin", reclaim ? "Your PIN" : "Choose a PIN", pinAttrs,
-        reclaim ? null : "4 to 8 digits. You'll need it to get your seat back on a new phone."),
+      field("room_name", "Room name", { type: "text", required: true, maxlength: 80, placeholder: "MATH 156 crew", autocomplete: "off" }),
+      field("display_name", "Your nickname", nameAttrs, nickHint),
       err, btn);
     wireForm(form, err, btn, async (v) => {
-      const path = reclaim ? "/rooms/reclaim" : "/rooms/join";
-      finishSession(await api(path, { method: "POST", body: { code: v.code, display_name: v.display_name, pin: v.pin } }));
+      finishSession(await api("/rooms", { method: "POST", body: { room_name: v.room_name, display_name: v.display_name } }));
     });
     setScreen(
       h("a", { class: "back", href: "#/" }, "‹ Rooms"),
-      h("h1", {}, reclaim ? "Get your seat back" : "Join a room"),
-      h("p", { class: "sub" }, reclaim
-        ? "Use the same name and PIN you picked when you joined. Your other phone will be signed out."
-        : "Ask a friend in the room for the code."),
-      h("nav", { class: "tabs", "aria-label": "Join options" },
-        h("a", { class: "tab", href: "#/join", "aria-current": reclaim ? null : "page" }, "I'm new here"),
-        h("a", { class: "tab", href: "#/reclaim", "aria-current": reclaim ? "page" : null }, "I was here before")),
-      form);
+      h("h1", {}, "Start a room"),
+      h("p", { class: "sub" }, "You'll get a code and a link to send your friends. The room holds up to five people."),
+      h("div", { class: "card" }, form));
   }
 
   async function viewRoom(id) {
@@ -226,33 +223,44 @@
       renderRoom(fresh, me, null);
     } catch (e) {
       if (my !== navId) return;
-      if (e.status === 401) renderSignedOut(saved);
+      if (e.status === 401) renderRemoved(saved);
       else renderRoom(saved, null, "Can't reach the server. Showing what this phone remembers.");
     }
   }
 
-  async function copyCode(code) {
-    try { await navigator.clipboard.writeText(code); toast("Code copied"); }
+  function inviteLink(room) {
+    return location.origin + "/#/join/" + room.code;
+  }
+
+  async function copyInvite(room) {
+    try { await navigator.clipboard.writeText(inviteLink(room)); toast("Invite link copied"); }
     catch (_) { toast("Press and hold the code to copy it"); }
   }
 
   async function shareInvite(room) {
-    const text = 'Join my study room "' + room.name + '". Code: ' + room.code + "\n" + location.origin;
-    try { await navigator.share({ title: "Study Group", text }); } catch (_) { /* cancelled */ }
+    try {
+      await navigator.share({
+        title: "Study Group",
+        text: 'Join my study room "' + room.name + '". Code: ' + room.code,
+        url: inviteLink(room),
+      });
+    } catch (_) { /* cancelled */ }
   }
 
   function renderRoom(saved, me, banner) {
-    const members = me ? me.members : [];
+    const members = me ? me.members.slice().sort((a, b) => a.id - b.id) : [];
     const taken = me ? members.length : 1;
     const max = me ? me.max_members : SEATS;
     const meId = saved.memberId;
     const canManage = saved.isCreator && !!me;
 
     const seats = [];
-    for (let i = 0; i < max; i++) seats.push(h("span", { class: "seat" + (i < taken ? " taken" : ""), "aria-hidden": "true" }));
+    for (let i = 0; i < max; i++) {
+      seats.push(h("span", { class: "seat" + (i < taken ? " taken c" + (i % 5) : ""), "aria-hidden": "true" }));
+    }
 
-    const buttons = [h("button", { class: "btn small", type: "button", onclick: () => copyCode(saved.code) }, "Copy code")];
-    if (navigator.share) buttons.push(h("button", { class: "btn small", type: "button", onclick: () => shareInvite(saved) }, "Share"));
+    const buttons = [h("button", { class: "btn small", type: "button", onclick: () => copyInvite(saved) }, "Copy link")];
+    if (navigator.share) buttons.push(h("button", { class: "btn small primary", type: "button", onclick: () => shareInvite(saved) }, "Share"));
 
     setScreen(
       h("a", { class: "back", href: "#/" }, "‹ Rooms"),
@@ -261,43 +269,43 @@
       h("section", { class: "pass", "aria-label": "Room code" },
         h("p", { class: "pass-label" }, "Room code"),
         h("p", { class: "pass-code" }, saved.code),
-        h("hr", { class: "pass-rule" }),
+        h("div", { class: "pass-cut" }),
         h("div", { class: "pass-row" },
           h("div", { class: "seats" }, seats,
             h("span", { class: "seats-text" }, me ? taken + " of " + max + " seats" : "Loading seats…")),
           h("div", { class: "pass-buttons" }, buttons))),
       h("h2", {}, "In this room"),
       me
-        ? h("ul", { class: "members" }, members.map((m) =>
+        ? h("ul", { class: "members card" }, members.map((m, i) =>
             h("li", { class: "member" },
-              h("span", { class: "avatar", "aria-hidden": "true" }, Array.from(m.display_name)[0].toUpperCase()),
+              h("span", { class: "avatar c" + (i % 5), "aria-hidden": "true" }, Array.from(m.display_name)[0].toUpperCase()),
               h("span", { class: "member-name" }, m.display_name,
                 m.id === meId ? h("span", { class: "tag" }, "you") : null,
-                m.is_creator ? h("span", { class: "tag" }, "creator") : null),
+                m.is_creator ? h("span", { class: "tag creator" }, "creator") : null),
               canManage && m.id !== meId
                 ? h("button", { class: "link danger", type: "button", onclick: () => removeMember(saved, m) }, "Remove")
                 : null)))
         : h("p", { class: "sub" }, "You're " + saved.displayName + "."),
-      h("div", { class: "soon" }, h("p", {}, "Chat, photo questions and the study timer are coming next. For now, get your friends into the room.")),
+      h("div", { class: "soon" }, h("p", {}, "Chat, photo questions and the study timer are coming next. For now, send the invite and get your friends in.")),
       h("div", { class: "stack" },
         canManage ? h("button", { class: "link", type: "button", onclick: () => rotateCode(saved) }, "Get a new code") : null,
         h("button", { class: "link", type: "button", onclick: () => forgetRoom(saved) }, "Remove from this phone")));
   }
 
-  function renderSignedOut(saved) {
+  function renderRemoved(saved) {
     setScreen(
       h("a", { class: "back", href: "#/" }, "‹ Rooms"),
-      h("h1", {}, "You're signed out of " + saved.name),
-      h("p", { class: "sub" }, "This happens if you got your seat back on another phone, or the room creator removed you."),
+      h("h1", {}, "Your seat is gone"),
+      h("p", { class: "sub" }, "The room creator removed your seat in " + saved.name + ". You can join again with the code if there's room."),
       h("div", { class: "actions" },
-        h("button", { class: "btn primary", type: "button", onclick: () => { prefill = { code: saved.code, name: saved.displayName }; go("#/reclaim"); } }, "Get my seat back")),
+        h("button", { class: "btn primary", type: "button", onclick: () => go("#/join/" + saved.code) }, "Join again")),
       h("div", { class: "stack" },
         h("button", { class: "link", type: "button", onclick: () => forgetRoom(saved, true) }, "Remove from this phone")));
   }
 
   // ---------- room actions ----------
   async function removeMember(saved, m) {
-    if (!confirm("Remove " + m.display_name + "? They lose their seat and can't get it back.")) return;
+    if (!confirm("Remove " + m.display_name + "? They lose their seat.")) return;
     try {
       await api("/rooms/members/" + m.id, { method: "DELETE", token: saved.token });
       toast(m.display_name + " was removed");
@@ -306,7 +314,7 @@
   }
 
   async function rotateCode(saved) {
-    if (!confirm("Get a new code? The old code stops working. People already in the room stay in.")) return;
+    if (!confirm("Get a new code? The old code and old invite links stop working. People already in the room stay in.")) return;
     try {
       const room = await api("/rooms/rotate-code", { method: "POST", token: saved.token });
       upsertRoom(Object.assign({}, saved, { code: room.code }));
@@ -316,7 +324,7 @@
   }
 
   function forgetRoom(saved, skipConfirm) {
-    if (!skipConfirm && !confirm("Remove this room from this phone? Your seat stays held. You can get it back with your name and PIN.")) return;
+    if (!skipConfirm && !confirm("Remove this room from this phone? Your seat stays held, but with no way back in on this phone you'd need the creator to free it.")) return;
     removeRoom(saved.id);
     go("#/");
   }
@@ -327,8 +335,11 @@
     window.scrollTo(0, 0);
     const [name, arg] = location.hash.replace(/^#\/?/, "").split("/");
     if (name === "create") return viewCreate();
-    if (name === "join") return viewCode("join");
-    if (name === "reclaim") return viewCode("reclaim");
+    if (name === "join") {
+      let code = "";
+      try { code = decodeURIComponent(arg || ""); } catch (_) { /* bad link */ }
+      return viewJoin(code);
+    }
     if (name === "room" && Number.isInteger(Number(arg))) return viewRoom(Number(arg));
     return viewHome();
   }

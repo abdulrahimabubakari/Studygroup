@@ -27,20 +27,15 @@ class SlidingWindow:
             now = time.monotonic()
             self._prune(key, now).append(now)
 
-    def reset(self, key) -> None:
-        with self._lock:
-            self._events.pop(key, None)
-
     def clear(self) -> None:
         with self._lock:
             self._events.clear()
 
 
-create_limiter = SlidingWindow(10, 600)       # room creations per IP
-join_limiter = SlidingWindow(10, 60)          # join attempts per IP
-reclaim_fail_limiter = SlidingWindow(5, 900)  # failed reclaims per code+name
+create_limiter = SlidingWindow(10, 600)  # room creations per IP
+join_limiter = SlidingWindow(10, 60)     # join attempts per IP (the code is the only secret)
 
 
 def clear_all() -> None:
-    for limiter in (create_limiter, join_limiter, reclaim_fail_limiter):
+    for limiter in (create_limiter, join_limiter):
         limiter.clear()

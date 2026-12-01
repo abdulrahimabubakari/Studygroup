@@ -4,9 +4,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models import Member, Room
-from app.security import (
-    generate_room_code, generate_token, hash_pin, hash_token, normalize_code, verify_pin,
-)
+from app.security import generate_room_code, generate_token, hash_token, normalize_code
 
 
 class RoomNotFound(Exception):
@@ -18,10 +16,6 @@ class RoomFull(Exception):
 
 
 class NameTaken(Exception):
-    pass
-
-
-class BadCredentials(Exception):
     pass
 
 
@@ -49,24 +43,22 @@ def _name_taken(db: Session, room_id: int, name: str) -> bool:
     return found is not None
 
 
-def create_room(db: Session, room_name: str, display_name: str, pin: str):
+def create_room(db: Session, room_name: str, display_name: str):
     token = generate_token()
     room = Room(name=room_name, code=unique_code(db))
     db.add(room)
     db.flush()
     member = Member(
-        room_id=room.id, display_name=display_name, token_hash=hash_token(token),
-        pin_hash=hash_pin(pin), is_creator=True,
+        room_id=room.id, display_name=display_name, token_hash=hash_token(token), is_creator=True
     )
     db.add(member)
     db.commit()
     return room, member, token
 
 
-def join_room(db: Session, code: str, display_name: str, pin: str, max_members: int):
+def join_room(db: Session, code: str, display_name: str, max_members: int):
     room = _find_room(db, code)
     token = generate_token()
-    pin_hash = hash_pin(pin)  # slow work happens BEFORE we take the lock
 
     # Take a write lock on this room's row. Concurrent joins now queue up here,
     # so the count below can't be stale. (Postgres: row lock until commit.
@@ -83,35 +75,13 @@ def join_room(db: Session, code: str, display_name: str, pin: str, max_members: 
         db.rollback()
         raise NameTaken()
 
-    member = Member(
-        room_id=room.id, display_name=display_name, token_hash=hash_token(token),
-        pin_hash=pin_hash,
-    )
+    member = Member(room_id=room.id, display_name=display_name, token_hash=hash_token(token))
     db.add(member)
     try:
         db.commit()
     except IntegrityError:
         db.rollback()
         raise NameTaken()
-    return room, member, token
-
-
-def reclaim_seat(db: Session, code: str, display_name: str, pin: str):
-    """Issue a fresh token for an existing member. The old device is logged out."""
-    try:
-        room = _find_room(db, code)
-    except RoomNotFound:
-        raise BadCredentials()
-    member = db.scalar(
-        select(Member).where(
-            Member.room_id == room.id, func.lower(Member.display_name) == display_name.lower()
-        )
-    )
-    if member is None or not verify_pin(pin, member.pin_hash):
-        raise BadCredentials()
-    token = generate_token()
-    member.token_hash = hash_token(token)
-    db.commit()
     return room, member, token
 
 

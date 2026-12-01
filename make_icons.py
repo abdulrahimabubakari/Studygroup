@@ -1,10 +1,10 @@
-"""Draws the app icons (chat bubble on navy) with only the standard library."""
+"""Draws the app icons (chat bubble on sky blue) with only the standard library."""
 import struct
 import zlib
 
-NAVY = (14, 35, 64)
+SKY = (28, 176, 246)
 WHITE = (255, 255, 255)
-RED = (211, 23, 58)
+DOTS = {0.40: (255, 75, 75), 0.50: (255, 200, 0), 0.60: (88, 204, 2)}
 
 
 def inside_round_rect(x, y, cx, cy, hw, hh, r):
@@ -25,11 +25,12 @@ def inside_triangle(px, py, a, b, c):
 
 def color_at(x, y):
     # Everything lives inside the central 60% so maskable crops never cut it.
-    if any((x - cx) ** 2 + (y - 0.45) ** 2 <= 0.035 ** 2 for cx in (0.40, 0.50, 0.60)):
-        return RED
+    for cx, colour in DOTS.items():
+        if (x - cx) ** 2 + (y - 0.45) ** 2 <= 0.038 ** 2:
+            return colour
     bubble = inside_round_rect(x, y, 0.5, 0.45, 0.27, 0.19, 0.09)
     tail = inside_triangle(x, y, (0.34, 0.60), (0.34, 0.74), (0.48, 0.60))
-    return WHITE if bubble or tail else NAVY
+    return WHITE if bubble or tail else SKY
 
 
 def render(size, ss=2):
