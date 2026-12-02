@@ -4,7 +4,7 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
-from app.routers import rooms
+from app.routers import chat, rooms
 
 # Windows can map .js to text/plain via the registry, which makes browsers
 # refuse to register the service worker. Pin the types we rely on.
@@ -15,6 +15,7 @@ STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
 app = FastAPI(title="Study Group")
 app.include_router(rooms.router)
+app.include_router(chat.router)
 
 
 @app.get("/health")

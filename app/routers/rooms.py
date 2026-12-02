@@ -5,6 +5,7 @@ from app import ratelimit, services
 from app.config import settings
 from app.database import get_db
 from app.deps import get_current_member, require_creator
+from app.hub import hub
 from app.models import Member
 from app.schemas import CreateRoomIn, JoinIn, MemberOut, MeOut, RoomOut, SessionOut
 
@@ -86,4 +87,5 @@ def remove_member(
         raise HTTPException(status_code=404, detail="Member not found")
     db.delete(target)
     db.commit()
+    hub.mark_removed(creator.room_id, member_id)
     return Response(status_code=204)
