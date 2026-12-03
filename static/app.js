@@ -5,6 +5,7 @@
   const SEATS = 5;
   const app = document.getElementById("app");
   let navId = 0;
+  const SG = (window.SG = {});
 
   // ---------- saved rooms (live on this device only) ----------
   function loadRooms() {
@@ -141,7 +142,8 @@
       token: s.token,
     });
     if (!ok) toast("This browser is blocking storage, so you'll lose your seat when you close it.");
-    go("#/room/" + s.room.id);
+    // Creators land on the invite screen; everyone else goes straight to the chat.
+    go((s.member.is_creator ? "#/room/" : "#/chat/") + s.room.id);
   }
 
   const nameAttrs = { type: "text", required: true, maxlength: 40, autocomplete: "off", autocapitalize: "words", spellcheck: "false" };
@@ -173,7 +175,7 @@
       h("h1", {}, "Your rooms"),
       h("p", { class: "sub" }, "Pick up where you left off."),
       h("ul", { class: "rooms" }, rooms.map((r) =>
-        h("li", {}, h("a", { class: "room-link", href: "#/room/" + r.id },
+        h("li", {}, h("a", { class: "room-link", href: "#/chat/" + r.id },
           h("span", { class: "room-name" }, r.name),
           h("span", { class: "room-meta" }, "You're " + r.displayName))))),
       h("div", { class: "actions" },
@@ -273,6 +275,7 @@
           h("div", { class: "seats" }, seats,
             h("span", { class: "seats-text" }, me ? taken + " of " + max + " seats" : "Loading seats…")),
           h("div", { class: "pass-buttons" }, buttons))),
+      h("a", { class: "btn primary open-chat", href: "#/chat/" + saved.id }, "Open chat"),
       h("h2", {}, "In this room"),
       me
         ? h("ul", { class: "members card" }, members.map((m, i) =>
@@ -285,7 +288,7 @@
                 ? h("button", { class: "link danger", type: "button", onclick: () => removeMember(saved, m) }, "Remove")
                 : null)))
         : h("p", { class: "sub" }, "You're " + saved.displayName + "."),
-      h("div", { class: "soon" }, h("p", {}, "Chat, photo questions and the study timer are coming next. For now, send the invite and get your friends in.")),
+      h("div", { class: "soon" }, h("p", {}, "Photo questions and the study timer are coming next.")),
       h("div", { class: "stack" },
         canManage ? h("button", { class: "link", type: "button", onclick: () => rotateCode(saved) }, "Get a new code") : null,
         h("button", { class: "link", type: "button", onclick: () => forgetRoom(saved) }, "Remove from this phone")));
@@ -331,6 +334,7 @@
   // ---------- routing ----------
   function route() {
     navId++;
+    if (SG.leave) SG.leave();
     window.scrollTo(0, 0);
     const [name, arg] = location.hash.replace(/^#\/?/, "").split("/");
     if (name === "create") return viewCreate();
@@ -339,12 +343,15 @@
       try { code = decodeURIComponent(arg || ""); } catch (_) { /* bad link */ }
       return viewJoin(code);
     }
+    if (name === "chat" && Number.isInteger(Number(arg)) && SG.openChat) return SG.openChat(Number(arg));
     if (name === "room" && Number.isInteger(Number(arg))) return viewRoom(Number(arg));
     return viewHome();
   }
 
+  // chat.js (loaded after this file) builds on these, then we start routing.
+  Object.assign(SG, { h, api, toast, getRoom, app, renderRemoved });
   window.addEventListener("hashchange", route);
-  route();
+  document.addEventListener("DOMContentLoaded", route);
 
   // Service workers only run on HTTPS or localhost, so skip quietly elsewhere.
   if ("serviceWorker" in navigator) {
