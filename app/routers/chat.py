@@ -117,7 +117,15 @@ async def _chat_loop(ws: WebSocket, member: dict) -> None:
             continue
         ratelimit.chat_limiter.record(member["id"])
 
-        saved = await run_in_threadpool(messages.save_message, member["id"], room_id, text)
+        parent_id = data.get("parent_id")
+        if parent_id is not None and (not isinstance(parent_id, int) or isinstance(parent_id, bool)):
+            await _error(ws, "That answer isn't attached to a question.")
+            continue
+        try:
+            saved = await run_in_threadpool(messages.save_message, member["id"], room_id, text, parent_id)
+        except messages.BadParent:
+            await _error(ws, "That question isn't here any more.")
+            continue
         if saved is None:  # removed since they connected
             await _kick(ws, room_id)
             return

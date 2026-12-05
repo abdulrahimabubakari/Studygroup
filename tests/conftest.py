@@ -5,9 +5,11 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app import database, models, ratelimit  # noqa: F401
+from app import storage as store
 from app.database import Base, get_db
 from app.hub import hub
 from app.main import app
+from app.routers import photos
 
 
 def _memory_engine():
@@ -27,7 +29,7 @@ def db():
 
 
 @pytest.fixture()
-def client(monkeypatch):
+def client(monkeypatch, tmp_path):
     engine = _memory_engine()
     Base.metadata.create_all(engine)
     Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
@@ -42,7 +44,9 @@ def client(monkeypatch):
     app.dependency_overrides[get_db] = override_get_db
     # The websocket opens its own short sessions, so point those at the test DB too.
     monkeypatch.setattr(database, "SessionLocal", Session)
+    monkeypatch.setattr(store, "storage", store.LocalStorage(tmp_path / "uploads"))
     ratelimit.clear_all()
     hub.reset()
+    photos.reset_recent()
     yield TestClient(app)
     app.dependency_overrides.clear()

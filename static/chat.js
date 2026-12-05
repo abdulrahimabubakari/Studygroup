@@ -42,6 +42,7 @@
       this.timers = {};
       this.lastSeen = Date.now();
       this.stick = true;       // keep following the newest message
+      this.replyTo = null;     // the question an answer is being written for
       this.bannerOn = false;
       this.syncError = false;
       this.destroyed = false;
@@ -60,6 +61,7 @@
       this.gen++;
       Object.values(this.timers).forEach((t) => { clearTimeout(t); clearInterval(t); });
       this.pending.forEach((p) => clearTimeout(p.timer));
+      if (this.cleanupPhotos) this.cleanupPhotos();
       try { this.ws && this.ws.close(); } catch (_) { /* already closed */ }
       document.removeEventListener("visibilitychange", this.onWake);
       window.removeEventListener("pageshow", this.onWake);
@@ -89,6 +91,12 @@
       });
       this.sendBtn = h("button", { class: "send", type: "submit", "aria-label": "Send", disabled: true }, "↑");
       this.sendBtn.addEventListener("pointerdown", (e) => e.preventDefault()); // keep the keyboard open
+      this.replyChip = h("div", { class: "reply-chip", hidden: true });
+      this.fileInput = h("input", {
+        type: "file", accept: "image/*", hidden: true,
+        onchange: (e) => { const f = e.target.files[0]; e.target.value = ""; this.beginPhoto(f); },
+      });
+      this.cameraBtn = h("button", { class: "camera", type: "button", "aria-label": "Send a photo", onclick: () => this.fileInput.click() }, "📷");
 
       app.replaceChildren(h("div", { class: "chat" },
         h("header", { class: "chat-top" },
@@ -97,7 +105,8 @@
           this.whoEl),
         this.bannerEl,
         h("div", { class: "msgs-wrap" }, this.list, this.jump),
-        h("form", { class: "compose", onsubmit: (e) => { e.preventDefault(); this.submit(); } }, this.input, this.sendBtn)));
+        this.replyChip,
+        h("form", { class: "compose", onsubmit: (e) => { e.preventDefault(); this.submit(); } }, this.cameraBtn, this.input, this.sendBtn, this.fileInput)));
       this.renderHeader();
       this.renderMessages();
     }
@@ -138,10 +147,23 @@
       if (!this.loaded) kids.push(h("p", { class: "chat-note" }, "Loading messages…"));
       else if (!this.messages.length && !this.pending.length) kids.push(h("p", { class: "chat-note" }, "No messages yet. Say hi!"));
 
-      const items = this.messages.map((m) => ({ m })).concat(this.pending.map((p) => ({ p })));
+      // Answers sit under their question card, so they leave the main flow.
+      const underCard = (p) => !!p.parentId && this.ids.has(p.parentId);
+      const items = this.messages
+        .filter((m) => !(m.kind === "answer" && this.ids.has(m.parent_id)))
+        .map((m) => ({ m }))
+        .concat(this.pending.filter((p) => !underCard(p)).map((p) => ({ p })));
       let prev = null;
       let group = null;
       for (const it of items) {
+        if ((it.m && (it.m.kind === "question" || it.m.image_url)) || (it.p && it.p.photo)) {
+          const taken = new Date(it.p ? it.p.at : it.m.created_at);
+          if (!prev || !sameDay(prev.when, taken)) kids.push(h("p", { class: "day" }, dayLabel(taken)));
+          kids.push(it.p ? this.pendingPhotoCard(it.p) : this.photoCard(it.m));
+          group = null;
+          prev = { key: "card", when: taken };
+          continue;
+        }
         const mine = !!it.p || it.m.sender_id === this.saved.memberId;
         const when = new Date(it.p ? it.p.at : it.m.created_at);
         const key = mine ? "me" : "u" + it.m.sender_id + ":" + it.m.sender_name;
@@ -209,11 +231,12 @@
       this.input.focus();
       this.stick = true;
       this.send(text);
+      this.setReply(null);
     }
 
     // ---------- sending ----------
     send(text) {
-      const p = { clientId: uid(), text, state: "queued", lastId: this.lastId(), at: Date.now() };
+      const p = { clientId: uid(), text, state: "queued", lastId: this.lastId(), at: Date.now(), parentId: this.replyTo ? this.replyTo.id : null };
       this.pending.push(p);
       this.transmit(p);
       this.renderMessages();
@@ -224,7 +247,7 @@
       p.state = "sending";
       p.gen = this.gen;
       try {
-        this.ws.send(JSON.stringify({ type: "message", text: p.text, client_id: p.clientId }));
+        this.ws.send(JSON.stringify({ type: "message", text: p.text, client_id: p.clientId, parent_id: p.parentId || null }));
       } catch (_) {
         p.state = "queued";
         return;
@@ -239,12 +262,13 @@
     // actually got through. What is left was never delivered, so send it now: both
     // messages queued while offline and ones sent on a connection that has since died.
     flush() {
-      this.pending.filter((p) => p.state === "queued" || p.gen !== this.gen).forEach((p) => this.transmit(p));
+      this.pending.filter((p) => !p.photo && (p.state === "queued" || p.gen !== this.gen)).forEach((p) => this.transmit(p));
       this.renderMessages();
     }
 
     removePending(p) {
       clearTimeout(p.timer);
+      if (p.previewUrl) URL.revokeObjectURL(p.previewUrl);
       const i = this.pending.indexOf(p);
       if (i >= 0) this.pending.splice(i, 1);
     }
@@ -265,7 +289,7 @@
     // A message we sent but never saw echoed: if the server has a newer message of
     // mine with the same text, that was it.
     reconcileOwn(m) {
-      const p = this.pending.find((x) => x.text === m.text && m.id > x.lastId);
+      const p = this.pending.find((x) => !x.photo && x.text === m.text && (x.parentId || null) === (m.parent_id || null) && m.id > x.lastId);
       if (p) this.removePending(p);
     }
 
@@ -490,11 +514,14 @@
         case "message":
           this.onLive(f);
           break;
+        case "update":
+          this.applyUpdate(f.message);
+          break;
         case "removed":
           this.removed();
           break;
         case "error": {
-          const p = this.pending.find((x) => x.state === "sending");
+          const p = this.pending.find((x) => x.state === "sending" && !x.photo);
           if (p) { clearTimeout(p.timer); p.state = "failed"; this.renderMessages(); }
           toast(f.detail || "Something went wrong.");
           break;
@@ -558,6 +585,7 @@
       root.classList.add("chat-open");
       this.vv = window.visualViewport;
       this.onViewport = () => {
+        if (this.vv.scale > 1.01) return; // pinch-zoomed in on a photo: leave the layout alone
         root.style.setProperty("--vvh", this.vv.height + "px");
         root.style.setProperty("--vvt", this.vv.offsetTop + "px");
         root.classList.toggle("kb-open", window.innerHeight - this.vv.height > 120);
@@ -570,6 +598,9 @@
       }
     }
   }
+
+  SG.Chat = Chat;
+  SG.fmt = { timeLabel, uid };
 
   SG.leave = () => {
     if (active) { active.destroy(); active = null; }

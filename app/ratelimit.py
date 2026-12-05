@@ -35,8 +35,9 @@ class SlidingWindow:
 create_limiter = SlidingWindow(10, 600)  # room creations per IP
 join_limiter = SlidingWindow(10, 60)     # join attempts per IP (the code is the only secret)
 chat_limiter = SlidingWindow(20, 10)     # chat messages per member
+photo_limiter = SlidingWindow(10, 60)    # photo uploads per member
 
 
 def clear_all() -> None:
-    for limiter in (create_limiter, join_limiter, chat_limiter):
+    for limiter in (create_limiter, join_limiter, chat_limiter, photo_limiter):
         limiter.clear()
